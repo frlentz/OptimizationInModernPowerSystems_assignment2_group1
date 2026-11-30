@@ -327,7 +327,7 @@ Every command runs from the repository root and writes its tables (`.csv`) and f
 |---|---|
 | `python -m src.q2.model_DP cap BB` | console: cost, budget, IR and the validation checks of the named variants |
 | `python -m src.q2.run_q2 base` | `base/`: base case, three-step study (cap -> +BB -> +IR), per-member impact, indifferent member-hours, checks |
-| `python -m src.q2.run_q2 sweep` | `sweep_cap/`: the same requirements along the cap tightness f in {1.0, 1.15, 1.3, 1.5, 1.8} |
+| `python -m src.q2.run_q2 sweep` | `sweep_cap/`: the same requirements along the cap tightness f in {1.0, 1.15, 1.2, 1.3, 1.5, 1.8, 2.5, 4, 7} (cap binding up to f = 6.0, slack above) |
 | `python -m src.q2.run_q2 all` | both |
 
 Options of `run_q2`:
@@ -349,8 +349,10 @@ python -m src.q2.run_q2 sweep --fast --time-limit 300     # ~1.5 h
 
 after which the sweep points with a large MIP gap (f = 1.0 and 1.15, and `BB_IR_min` at f = 1.8) were rerun with
 `--time-limit 900 --out <dir>` and their rows merged into `sweep_cap/sweep.csv`. At 900 s only `BB` at f = 1.0 changed
-(483.38 instead of 489.02 DKK); every other point matched the 300 s result. The MIP gap of every solve is reported in
-the `welfare_mip_gap` column.
+(483.38 instead of 489.02 DKK); every other point matched the 300 s result. The points f = 1.2, 2.5, 4 and 7 were
+added afterwards (around the break-even f* = 1.16 and into the slack-cap regime) with
+`--f 1.2 2.5 --fast --time-limit 900 --out <dir>` (same for `--f 4 7`) and merged the same way. The MIP gap of every
+solve is reported in the `welfare_mip_gap` column.
 
 Files of `run_q2 base` (`results/q2/base/`):
 
@@ -362,14 +364,15 @@ Files of `run_q2 base` (`results/q2/base/`):
 | `prices_per_member_BB_IR_min_disc.csv` | the per-member prices of `BB_IR_min_disc` |
 | `indifference.csv` | member-hours where the best response is not unique at the posted prices (load, PV, battery) |
 | `checks.csv` | per variant: strong-duality and complementarity residuals, largest multiplier vs M_D, fictitious exceedance, simultaneous import/export, best-response gap |
-| `fig_q2_prices_cap.png` | base case: posted prices of `cap` against the duals of C, and the import against the cap |
+| `fig_q2_prices_cap.png` | base case: posted prices of `cap` against the duals of C, and the import against the cap (shaded: hours where the cap binds in C) |
 | `fig_q2_indifference.png` | base case: indifferent member-hours of `cap` |
 | `fig_q2_prices.png` | three-step study: posted prices and import of `cap`, `BB`, `BB_IR_min` |
 | `fig_q2_steps.png` | three-step study: welfare loss, budget surplus, members worse off than I / R, per variant |
-| `fig_q2_members.png` | three-step study: gain of each member vs I and vs R |
+| `fig_q2_members.png` | three-step study: heat map of each member's gain vs its IR benchmark min(R, I), per model |
 
 Files of `run_q2 sweep` (`results/q2/sweep_cap/`): `sweep.csv` (the `summary.csv` columns for every f) and
-`fig_q2_sweep_cap.png` (welfare loss vs C, IR gap and number of blocking members against f).
+`fig_q2_sweep_cap.png` (welfare loss vs C, IR gap and number of blocking members against f; marked: the break-even
+f* where C = sum_i min(R_i, I_i), the base case, and the slack-cap regime).
 
 DP variants (`DPModel(com, variant)`): `cap`, `BB` (budget balance), `BB_IR_min` / `BB_IR_R` / `BB_IR_I` (individual
 rationality against the best stand-alone option min(R, I), against R, against I), `BB_IR_min_disc` (per-member prices).
