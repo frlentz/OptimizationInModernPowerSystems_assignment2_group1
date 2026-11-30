@@ -339,20 +339,18 @@ Options of `run_q2`:
 | `--variants ...`, `--f ...` | only these DP variants / cap factors |
 | `--out DIR` | write to `DIR` instead of `results/q2/` (used to rerun single points without overwriting) |
 
-The IR variants are MILPs that do not always close their gap, so the results depend on the time limit. The report's
-numbers were produced with:
+The IR variants are MILPs that do not always close their gap, so the results depend on the time limit. Every number
+and figure of the report is reproduced by these two commands (900 s per solve stage, all cores):
 
 ```
-python -m src.q2.run_q2 base  --fast --time-limit 900     # ~3 h
-python -m src.q2.run_q2 sweep --fast --time-limit 300     # ~1.5 h
+python -m src.q2.run_q2 base  --fast --time-limit 900     # base case and three-step study, ~3 h
+python -m src.q2.run_q2 sweep --fast --time-limit 900     # cap sweep, f in {1.0, ..., 7}, ~5 h
 ```
 
-after which the sweep points with a large MIP gap (f = 1.0 and 1.15, and `BB_IR_min` at f = 1.8) were rerun with
-`--time-limit 900 --out <dir>` and their rows merged into `sweep_cap/sweep.csv`. At 900 s only `BB` at f = 1.0 changed
-(483.38 instead of 489.02 DKK); every other point matched the 300 s result. The points f = 1.2, 2.5, 4 and 7 were
-added afterwards (around the break-even f* = 1.16 and into the slack-cap regime) with
-`--f 1.2 2.5 --fast --time-limit 900 --out <dir>` (same for `--f 4 7`) and merged the same way. The MIP gap of every
-solve is reported in the `welfare_mip_gap` column.
+Gurobi is deterministic for a given machine and thread count; on another machine a time-limited solve may stop at a
+different incumbent, which is why the MIP gap of every solve is reported in the `welfare_mip_gap` column. (The sweep
+in `results/` was computed in parts with `--f ... --out <dir>` and merged; every part used the settings above, except
+the points f = 1.3, 1.5 that ran at 300 s and match the 900 s base case or have a closed gap.)
 
 Files of `run_q2 base` (`results/q2/base/`):
 
