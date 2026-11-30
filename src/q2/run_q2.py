@@ -201,6 +201,9 @@ def base(args):
         fig_indifference(pd.concat(indiff, ignore_index=True), list(com.member_ids), out / "fig_q2_indifference.png")
     fig_members(members, out / "fig_q2_members.png")
     fig_steps(summary, out / "fig_q2_steps.png")
+    disc = out / "prices_per_member_BB_IR_min_disc.csv"
+    if disc.exists() and "lambda_C" in prices:
+        fig_prices_per_member(pd.read_csv(disc, index_col="member"), prices, out / "fig_q2_prices_per_member.png")
     print(f"\nwritten to {out}")
     with pd.option_context("display.width", 200, "display.max_columns", 30):
         print(summary.drop(columns=["blocking_members"], errors="ignore").round(2).to_string(index=False))
@@ -234,6 +237,7 @@ def style(ax):
     ax.grid(axis="y", color="#e5e5e5", linewidth=0.8)
     ax.spines[["top", "right"]].set_visible(False)
     ax.tick_params(colors="#444444")
+    ax.set_axisbelow(True)                       # grid behind the bars
 
 
 def shade_binding(axes, imports, model="C", tol=1e-4):
@@ -371,7 +375,8 @@ def fig_members(members, path):
 
 def fig_steps(summary, path):
     """The three-step decomposition: what each requirement costs and what it buys."""
-    steps = [m for m in ("C", "cap", "BB", "BB_IR_min", "BB_IR_R", "BB_IR_I") if m in set(summary["model"])]
+    steps = [m for m in ("C", "cap", "BB", "BB_IR_min", "BB_IR_R", "BB_IR_I", "BB_IR_min_disc")
+             if m in set(summary["model"])]
     s = summary.set_index("model").loc[steps]
     labels = [LABEL[m] for m in steps]
     colors = [COLOR[m] for m in steps]
@@ -381,7 +386,12 @@ def fig_steps(summary, path):
               ("n_worse_than_R", r"members worse off than $\mathcal{R}$")]
     fig, axes = plt.subplots(1, 4, figsize=(13, 3.6))
     for ax, (col, title) in zip(axes, panels):
-        ax.bar(range(len(steps)), s[col].fillna(0), color=colors, width=0.6)
+        v = s[col].fillna(0)
+        ax.bar(range(len(steps)), v, color=colors, width=0.6)
+        for k, val in enumerate(v):                               # zero or invisible bars: write the value
+            if abs(val) < 0.02 * max(v.abs().max(), 1e-9):
+                ax.text(k, 0, "0" if abs(val) < 0.005 else f"{val:.2f}", ha="center", va="bottom", fontsize=8,
+                        color="#444444")
         ax.set_xticks(range(len(steps)), labels, rotation=30, ha="right", fontsize=8)
         ax.set_title(title, fontsize=9, loc="left")
         ax.axhline(0, color=GREY, lw=0.8)
@@ -411,6 +421,36 @@ def break_even(df):
         if m[k] < 0 <= m[k + 1]:
             return f[k] + (f[k + 1] - f[k]) * (-m[k]) / (m[k + 1] - m[k])
     return None
+
+
+def fig_prices_per_member(xi, prices, path):
+    """Per-member prices x_{i,t} of BB_IR_min_disc against the uniform price that reproduces C (the duals of C):
+    member x hour heat map of x_{i,t} - lambda^C_t [DKK/kWh]; > 0 the member pays more than under C's duals."""
+    from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
+    xi.columns = xi.columns.astype(int)
+    d = xi.sub(prices["lambda_C"], axis=1)
+    lim = float(d.abs().max().max())
+    cmap = LinearSegmentedColormap.from_list("div", ["#257de0", "#efefef", "#d6423a"])   # red: pays more
+    fig, ax = plt.subplots(figsize=(9, 4.8))
+    im = ax.imshow(d.values, cmap=cmap, norm=TwoSlopeNorm(0, -lim, lim), aspect="auto")
+    ax.set_xticks(range(24), range(24), fontsize=8)
+    ax.set_yticks(range(len(d)), d.index, fontsize=8)
+    ax.set_xticks([x - 0.5 for x in range(1, 24)], minor=True)
+    ax.set_yticks([y - 0.5 for y in range(1, len(d))], minor=True)
+    ax.grid(which="minor", color="white", linewidth=1.2)
+    ax.tick_params(which="minor", length=0)
+    for y in (3.5, 7.5, 11.5):                                           # separate the slope classes
+        ax.axhline(y, color="#444444", lw=1)
+    for s_ in ax.spines.values():
+        s_.set_visible(False)
+    ax.set_xlabel("hour")
+    cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02)
+    cb.set_label(r"$x_{i,t}-\lambda^{\mathcal{C}}_t$ [DKK/kWh]", fontsize=8)
+    cb.ax.tick_params(labelsize=7)
+    cb.outline.set_visible(False)
+    fig.tight_layout()
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
 
 
 def fig_sweep(df, path, f_slack=None):
