@@ -277,7 +277,7 @@ MARGINAL = {12: "L4", 10: "L3", 11: "L3", 13: "L3", 14: "L3", 15: "L2", 9: "L1",
 
 def fig_prices_cap(prices, imports, path, indiff=None):
     """Step 3: DP^cap against C only. Top: the posted price on the duals of C, with the meter prices as
-    references and the marginal slope class written over the congested hours. Bottom: same import as C."""
+    references. Bottom: same import as C, against the cap and the no-contract import R."""
     t = prices.index
     fig, (a, b) = plt.subplots(2, 1, figsize=(9, 6), sharex=True, gridspec_kw={"height_ratios": [3, 2]})
     a.step(t, prices["pi_imp"], where="mid", color=GREY, ls="--", lw=1.2, label="discounted import price")
@@ -286,31 +286,6 @@ def fig_prices_cap(prices, imports, path, indiff=None):
            label=r"$\lambda^{\mathcal{C}}$ (duals of $\mathcal{C}$)")
     a.step(t, prices["x_cap"], where="mid", color=COLOR["cap"], lw=1.8,
            label=r"$x_t$ posted by $\mathcal{DP}^{cap}$")
-    # label every hour with everything that is marginal (indifferent) there: load classes, batteries (B), PV
-    if indiff is not None:
-        d = indiff[indiff["model"] == "cap"]
-        tag = d.apply(lambda r: r["archetype"].split("+")[0] if r["asset"] == "load"
-                      else ("B" if "battery" in r["asset"] else "PV"), axis=1)
-        lab = {}
-        for h, tags in tag.groupby(d["t"]):
-            tags = set(tags)
-            loads = sorted(x for x in tags if x.startswith("L"))
-            parts = (["L1-L4"] if len(loads) == 4 else loads) + [x for x in ("B", "PV") if x in tags]
-            lab[h] = "+".join(parts)
-        top = prices[["x_cap", "lambda_C", "pi_imp"]].max(axis=1)
-        runs, h = [], 0                                   # merge consecutive hours with the same label
-        while h <= 23:
-            if h not in lab:
-                h += 1
-                continue
-            e = h
-            while e + 1 in lab and lab[e + 1] == lab[h] and abs(prices.loc[e + 1, "x_cap"] - prices.loc[h, "x_cap"]) < 1e-6:
-                e += 1
-            runs.append((h, e, lab[h]))
-            h = e + 1
-        for h0, h1, text in runs:
-            a.text((h0 + h1) / 2, top.loc[h0:h1].max() + 0.08, text, ha="center", va="bottom", fontsize=7,
-                   color="#444444")
     a.set_ylabel("price [DKK/kWh]")
     a.set_ylim(top=prices["x_cap"].max() + 0.4)
     a.legend(fontsize=8, frameon=False, ncol=4, loc="lower left", bbox_to_anchor=(0, 1.0), borderaxespad=0.2)
@@ -370,9 +345,11 @@ def fig_members(members, path):
     cmap = LinearSegmentedColormap.from_list("div", ["#d6423a", "#efefef", "#257de0"])
     fig, ax = plt.subplots(figsize=(6.4, 6.8))
     im = ax.imshow(g.values, cmap=cmap, norm=TwoSlopeNorm(0, -lim, lim), aspect="auto")
-    ys, xs = (g.values < -0.01).nonzero()                       # blocking cells: also visible when close to 0
-    ax.scatter(xs, ys, s=14, color="#191919", marker="o", zorder=3, label="blocks IR (gain < 0)")
-    ax.legend(fontsize=8, frameon=False, loc="lower left", bbox_to_anchor=(0, 1.0), borderaxespad=0.2)
+    for y in range(len(order)):                                 # the gain in every cell; < 0 blocks IR
+        for x in range(len(models)):
+            v = g.values[y, x]
+            ax.text(x, y, f"{v:+.1f}" if abs(v) >= 0.05 else "0", ha="center", va="center", fontsize=7,
+                    color="white" if abs(v) > 0.6 * lim else "#191919")
     ax.set_xticks(range(len(models)), [LABEL[m] for m in models], fontsize=8, rotation=20, ha="right")
     ax.set_yticks(range(len(order)), order, fontsize=8)
     ax.set_xticks([x - 0.5 for x in range(1, len(models))], minor=True)

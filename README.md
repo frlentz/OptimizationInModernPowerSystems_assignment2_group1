@@ -366,7 +366,7 @@ Files of `run_q2 base` (`results/q2/base/`):
 | `fig_q2_indifference.png` | base case: indifferent member-hours of `cap` |
 | `fig_q2_prices.png` | three-step study: posted prices and import of `cap`, `BB`, `BB_IR_min` |
 | `fig_q2_steps.png` | three-step study: welfare loss, budget surplus, members worse off than I / R, per variant |
-| `fig_q2_members.png` | three-step study: heat map of each member's gain vs its IR benchmark min(R, I), per model (dot: blocking member) |
+| `fig_q2_members.png` | three-step study: heat map of each member's gain vs its IR benchmark min(R, I), per model |
 
 Files of `run_q2 sweep` (`results/q2/sweep_cap/`): `sweep.csv` (the `summary.csv` columns for every f) and
 `fig_q2_sweep_cap.png` (welfare loss vs C, IR gap and number of blocking members against f; marked: the break-even
