@@ -30,7 +30,7 @@ class CommunityModel:
     def __init__(self, com, limit_case=False):
         self.com = com
         self.limit_case = limit_case
-        self.T = range(1, com.members[0].n_hours + 1)       # hours t = 1, ..., 24
+        self.T = range(com.members[0].n_hours)              # hours t = 0, ..., 23
         self.m = gp.Model("community_C")
         self.m.Params.OutputFlag = 0
         self.build()
@@ -44,10 +44,10 @@ class CommunityModel:
             tariff_factor = 0.0                             # validation: no tariff at the meter
         else:
             tariff_factor = 1.0 - k.tariff_discount_ratio  # (1 - beta) = 0.25
-        pi_DA = {t: com.energy_price[t - 1] for t in T}
+        pi_DA = {t: com.energy_price[t] for t in T}
         pi_imp = {t: pi_DA[t] + tariff_factor * com.import_tariff for t in T}
         pi_exp = {t: pi_DA[t] - tariff_factor * com.export_tariff for t in T}
-        P_bar = {t: k.capacity_limit_kW[t - 1] for t in T}
+        P_bar = {t: k.capacity_limit_kW[t] for t in T}
         alpha = k.penalty_DKK_per_kWh
 
         # Households: their variables and constraints go into the community's model

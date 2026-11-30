@@ -40,7 +40,7 @@ class FlexibleConsumer:
         self.contract = contract                      # None: model R; com.contract: model I
         self.in_community = model is not None         # True: model C
         self.prices = None if prices is None else list(prices)   # posted price x_t, one per hour (Q2)
-        self.T = range(1, data.n_hours + 1)           # hours t = 1, ..., 24
+        self.T = range(data.n_hours)                  # hours t = 0, ..., 23
         if self.in_community:
             self.m = model                            # the community's model (C)
         else:
@@ -52,21 +52,21 @@ class FlexibleConsumer:
         d, m, T = self.data, self.m, self.T
         i = d.consumer_id                             # used in the names, so 16 households can share one model (C)
 
-        # Input parameters (hourly ones as dicts indexed by t = 1..24)
+        # Input parameters (hourly ones as dicts indexed by t = 0..23)
         if self.contract is None:
             tariff_factor = 1.0                                       # R: full tariffs
         else:
             tariff_factor = 1.0 - self.contract.tariff_discount_ratio  # I: (1 - beta) = 0.25
-        pi_DA = {t: d.energy_price[t - 1] for t in T}
+        pi_DA = {t: d.energy_price[t] for t in T}
         pi_im = {t: pi_DA[t] + tariff_factor * d.import_tariff for t in T}
         pi_ex = {t: pi_DA[t] - tariff_factor * d.export_tariff for t in T}
         if self.prices is not None:                   # posted price: the same price for buying and selling
-            pi_im = {t: self.prices[t - 1] for t in T}
-            pi_ex = {t: self.prices[t - 1] for t in T}
-        PV_bar = {t: d.pv_available[t - 1] for t in T}                # 0 in every hour for households without PV
-        l_ref = {t: d.reference_load[t - 1] for t in T}
-        L_lo = {t: d.load_lower_kWh[t - 1] for t in T}                # max(0, l_ref - 1)
-        L_up = {t: d.load_upper_kWh[t - 1] for t in T}                # min(3, l_ref + 1)
+            pi_im = {t: self.prices[t] for t in T}
+            pi_ex = {t: self.prices[t] for t in T}
+        PV_bar = {t: d.pv_available[t] for t in T}                # 0 in every hour for households without PV
+        l_ref = {t: d.reference_load[t] for t in T}
+        L_lo = {t: d.load_lower_kWh[t] for t in T}                # max(0, l_ref - 1)
+        L_up = {t: d.load_upper_kWh[t] for t in T}                # min(3, l_ref + 1)
         c_PV, c_L, E_min = d.pv_marginal_cost, d.linear_disutility, d.min_daily_energy_kWh
         if d.has_battery:
             S_bar, S_init = d.battery_capacity_kWh, d.battery_initial_soc_kWh
@@ -96,7 +96,7 @@ class FlexibleConsumer:
         if self.contract is None:
             self.P = gp.LinExpr()   # no contract, no penalty
         else:                       # I: own cap kappa_i x Pbar_t, penalty alpha on the exceedance e_t
-            cap_i = {t: self.contract.individual_capacity_limit_kW[i][t - 1] for t in T}
+            cap_i = {t: self.contract.individual_capacity_limit_kW[i][t] for t in T}
             alpha = self.contract.penalty_DKK_per_kWh
             e = self.e = m.addVars(T, lb=-GRB.INFINITY, name=f"e_{i}")
             m.addConstrs((p_im[t] - cap_i[t] - e[t] <= 0 for t in T), name=f"cap_{i}")             # (A2.2)
@@ -117,8 +117,8 @@ class FlexibleConsumer:
         m.addConstrs((-d_pos[t] <= 0 for t in T), name=f"dpos_lo_{i}")                                 # (2.3)
         m.addConstrs((-d_neg[t] <= 0 for t in T), name=f"dneg_lo_{i}")                                 # (2.3)
         m.addConstr(E_min - gp.quicksum(l[t] for t in T) <= 0, name=f"E_min_{i}")                      # (3.2)
-        m.addConstr(s[1] - S_init - eta_ch * p_ch[1] + p_dis[1] / eta_dis == 0, name=f"soc_1_{i}")     # (3.7)
-        m.addConstrs((s[t] - s[t - 1] - eta_ch * p_ch[t] + p_dis[t] / eta_dis == 0 for t in T if t > 1),
+        m.addConstr(s[0] - S_init - eta_ch * p_ch[0] + p_dis[0] / eta_dis == 0, name=f"soc_0_{i}")     # (3.7)
+        m.addConstrs((s[t] - s[t - 1] - eta_ch * p_ch[t] + p_dis[t] / eta_dis == 0 for t in T if t > 0),
                      name=f"soc_{i}")                                                                   # (3.8)
         m.addConstrs((p_ch[t] - P_ch_bar <= 0 for t in T), name=f"ch_up_{i}")                          # (3.9)
         m.addConstrs((p_dis[t] - P_dis_bar <= 0 for t in T), name=f"dis_up_{i}")                       # (3.9)
