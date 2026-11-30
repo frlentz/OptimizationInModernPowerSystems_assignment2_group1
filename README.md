@@ -327,7 +327,7 @@ Every command runs from the repository root and writes its tables (`.csv`) and f
 |---|---|
 | `python -m src.q2.model_DP cap BB` | console: cost, budget, IR and the validation checks of the named variants |
 | `python -m src.q2.run_q2 base` | `base/`: base case, three-step study (cap -> +BB -> +IR), per-member impact, indifferent member-hours, checks |
-| `python -m src.q2.run_q2 sweep` | `sweep_cap/`: the same requirements along the cap tightness f in {1.0, 1.15, 1.2, 1.3, 1.5, 1.8, 2.5, 4, 7} (cap binding up to f = 6.0, slack above) |
+| `python -m src.q2.run_q2 sweep` | `sweep_cap/`: the same requirements along the cap tightness f in {1.0, 1.15, 1.2, 1.3, 1.4, 1.5, 1.8, 2, 2.5, 3, 4, 4.5, 5, 6, 7} (cap binding up to f = 6.0, slack above) |
 | `python -m src.q2.run_q2 all` | both |
 
 Options of `run_q2`:
@@ -344,7 +344,7 @@ and figure of the report is reproduced by these two commands (900 s per solve st
 
 ```
 python -m src.q2.run_q2 base  --fast --time-limit 900     # base case and three-step study, ~3 h
-python -m src.q2.run_q2 sweep --fast --time-limit 900     # cap sweep, f in {1.0, ..., 7}, ~5 h
+python -m src.q2.run_q2 sweep --fast --time-limit 900     # cap sweep, 15 values of f, ~7 h
 ```
 
 Gurobi is deterministic for a given machine and thread count; on another machine a time-limited solve may stop at a

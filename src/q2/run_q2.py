@@ -39,7 +39,7 @@ from src.q1.settlement import budget, settlement
 OUT = Path(__file__).resolve().parents[2] / "results" / "q2"
 BASE_VARIANTS = ["cap", "BB", "BB_IR_min", "BB_IR_R", "BB_IR_I", "BB_IR_min_disc"]
 SWEEP_VARIANTS = ["cap", "BB", "BB_IR_min", "BB_IR_min_disc"]
-SWEEP_F = [1.0, 1.15, 1.2, 1.3, 1.5, 1.8, 2.5, 4.0, 7.0]          # cap energy factor f (base case 1.3)
+SWEEP_F = [1.0, 1.15, 1.2, 1.3, 1.4, 1.5, 1.8, 2.0, 2.5, 3.0, 4.0, 4.5, 5.0, 6.0, 7.0]          # cap energy factor f (base case 1.3)
 EPS = 1e-4                                    # DKK: below this a gain or a slack counts as zero
 
 # one colour and one label per model, the same in every figure (categorical order of the dataviz palette)
@@ -453,6 +453,17 @@ def fig_prices_per_member(xi, prices, path):
     plt.close(fig)
 
 
+def uniform_ir_threshold(df, tol=1e-3):
+    """Smallest f from which the uniform-price IR variant meets IR (zero IR gap) at every larger f too."""
+    u = df[(df["model"] == "BB_IR_min") & (df["status"] == "solved")].sort_values("f")
+    f_ir = None
+    for f, gap in zip(u["f"][::-1], u["IR_slack_total_DKK"][::-1]):
+        if gap > tol:
+            break
+        f_ir = f
+    return f_ir
+
+
 def fig_sweep(df, path, f_slack=None):
     """Along the cap tightness: what each requirement costs, and how far IR is from feasible."""
     fig, axes = plt.subplots(1, 3, figsize=(13, 3.8), sharex=True)
@@ -474,14 +485,17 @@ def fig_sweep(df, path, f_slack=None):
     axes[1].set_title("IR gap [DKK/day]", fontsize=9, loc="left")
     axes[2].set_title("number of blocking members", fontsize=9, loc="left")
     f_star = break_even(df)
+    f_ir = uniform_ir_threshold(df)
     fs = sorted(set(df["f"]))
-    ticks = [f for f in (1.0, 1.3, 1.5, 2, 3, 4, 5, 7, 10) if fs[0] <= f <= fs[-1]]
+    ticks = [f for f in (1.0, 1.3, 1.5, 2, 3, 5, 7, 10) if fs[0] <= f <= fs[-1]]
     for ax in axes:
         ax.axvline(1.3, color=GREY, ls="--", lw=0.8)
         if f_star is not None:
             ax.axvline(f_star, color=GREY, ls=":", lw=1.2)
         if f_slack is not None and f_slack <= fs[-1]:
             ax.axvspan(f_slack, fs[-1] * 1.05, color="#f1f1f1", lw=0, zorder=0)
+        if f_ir is not None:
+            ax.axvline(f_ir, color=COLOR["BB_IR_min"], ls="-.", lw=1.0)
         if fs[-1] / fs[0] > 2.5:                             # wide sweep: log axis keeps 1.0-1.3 readable
             ax.set_xscale("log")
             ax.set_xticks(ticks, [f"{f:g}" for f in ticks])
@@ -495,6 +509,9 @@ def fig_sweep(df, path, f_slack=None):
         if f_star is not None:                               # one line lower, so it clears the base label
             ax.text(f_star, y - 0.07 * (y - ax.get_ylim()[0]), f" $f^{{*}}$={f_star:.2f}", fontsize=7,
                     color=GREY, va="top")
+        if f_ir is not None:
+            ax.text(f_ir, y - 0.07 * (y - ax.get_ylim()[0]), f"uniform IR met ", fontsize=7,
+                    color=COLOR["BB_IR_min"], va="top", ha="right")
         if f_slack is not None and f_slack <= fs[-1]:
             ax.text(f_slack, y, f" cap slack\n $f^{{cap}}\\geq${f_slack:.1f}", fontsize=7, color=GREY, va="top")
     axes[0].legend(fontsize=8, frameon=False)
