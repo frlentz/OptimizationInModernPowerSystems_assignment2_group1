@@ -315,15 +315,15 @@ def fig_prices_cap(prices, imports, path, indiff=None):
     a.set_ylim(top=prices["x_cap"].max() + 0.4)
     a.legend(fontsize=8, frameon=False, ncol=4, loc="lower left", bbox_to_anchor=(0, 1.0), borderaxespad=0.2)
     b.step(t, imports["cap_limit"], where="mid", color=GREY, ls="--", lw=1.2, label="cap")
+    b.step(t, imports["R"], where="mid", color=GREY, ls=":", lw=1.4, label=r"no contract ($\mathcal{R}$)")
     b.step(t, imports["C"], where="mid", color=COLOR["C"], lw=3, alpha=0.35, label=r"$\mathcal{C}$")
     b.step(t, imports["cap"], where="mid", color=COLOR["cap"], lw=1.8, label=r"$\mathcal{DP}^{cap}$")
     b.set_ylabel("import at the meter [kW]")
     b.set_xlabel("hour")
     b.set_xticks(range(0, 24, 2))
-    b.set_ylim(-0.5, imports["cap_limit"].max() + 1.5)
     shade_binding((a, b), imports)
     b.fill_between([], [], color="#f1f1f1", label=r"cap binds in $\mathcal{C}$")
-    b.legend(fontsize=8, frameon=False, ncol=4, loc="lower left", bbox_to_anchor=(0, 1.0), borderaxespad=0.2)
+    b.legend(fontsize=8, frameon=False, ncol=5, loc="lower left", bbox_to_anchor=(0, 1.0), borderaxespad=0.2)
     for ax in (a, b):
         style(ax)
     fig.tight_layout()
@@ -370,11 +370,9 @@ def fig_members(members, path):
     cmap = LinearSegmentedColormap.from_list("div", ["#d6423a", "#efefef", "#257de0"])
     fig, ax = plt.subplots(figsize=(6.4, 6.8))
     im = ax.imshow(g.values, cmap=cmap, norm=TwoSlopeNorm(0, -lim, lim), aspect="auto")
-    for y in range(len(order)):
-        for x in range(len(models)):
-            v = g.values[y, x]
-            ax.text(x, y, f"{v:+.1f}" if abs(v) >= 0.05 else "0", ha="center", va="center", fontsize=7,
-                    color="white" if abs(v) > 0.6 * lim else "#191919")
+    ys, xs = (g.values < -0.01).nonzero()                       # blocking cells: also visible when close to 0
+    ax.scatter(xs, ys, s=14, color="#191919", marker="o", zorder=3, label="blocks IR (gain < 0)")
+    ax.legend(fontsize=8, frameon=False, loc="lower left", bbox_to_anchor=(0, 1.0), borderaxespad=0.2)
     ax.set_xticks(range(len(models)), [LABEL[m] for m in models], fontsize=8, rotation=20, ha="right")
     ax.set_yticks(range(len(order)), order, fontsize=8)
     ax.set_xticks([x - 0.5 for x in range(1, len(models))], minor=True)

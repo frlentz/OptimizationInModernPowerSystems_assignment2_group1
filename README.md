@@ -362,11 +362,11 @@ Files of `run_q2 base` (`results/q2/base/`):
 | `prices_per_member_BB_IR_min_disc.csv` | the per-member prices of `BB_IR_min_disc` |
 | `indifference.csv` | member-hours where the best response is not unique at the posted prices (load, PV, battery) |
 | `checks.csv` | per variant: strong-duality and complementarity residuals, largest multiplier vs M_D, fictitious exceedance, simultaneous import/export, best-response gap |
-| `fig_q2_prices_cap.png` | base case: posted prices of `cap` against the duals of C, and the import against the cap (shaded: hours where the cap binds in C) |
+| `fig_q2_prices_cap.png` | base case: posted prices of `cap` against the duals of C, and the import against the cap and against the no-contract import R (shaded: hours where the cap binds in C) |
 | `fig_q2_indifference.png` | base case: indifferent member-hours of `cap` |
 | `fig_q2_prices.png` | three-step study: posted prices and import of `cap`, `BB`, `BB_IR_min` |
 | `fig_q2_steps.png` | three-step study: welfare loss, budget surplus, members worse off than I / R, per variant |
-| `fig_q2_members.png` | three-step study: heat map of each member's gain vs its IR benchmark min(R, I), per model |
+| `fig_q2_members.png` | three-step study: heat map of each member's gain vs its IR benchmark min(R, I), per model (dot: blocking member) |
 
 Files of `run_q2 sweep` (`results/q2/sweep_cap/`): `sweep.csv` (the `summary.csv` columns for every f) and
 `fig_q2_sweep_cap.png` (welfare loss vs C, IR gap and number of blocking members against f; marked: the break-even
