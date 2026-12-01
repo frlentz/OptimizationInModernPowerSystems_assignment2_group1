@@ -1,4 +1,4 @@
-"""Question 3 - figures of the report, from the csv files in results/q3/ (run the experiments first).
+"""Question 3 - figures of the report, from the csv files in results/q3/, written to results/q3/figures/.
 
     python -m src.q3.plots
 """
@@ -14,6 +14,7 @@ import matplotlib.pyplot as plt
 from src.data_loader import DATA_DIR
 from src.q3.experiments import OUT
 
+FIG = OUT / "figures"
 COLOR = {"DP^det": "#257de0", "SDP^E": "#f47230", "SDP^CVaR": "#00b894", "SDP^CC": "#6a4ce2",
          "SDP^All": "#f2a600", "SDP^CVaR-obj": "#ee7fac", "SDP^cap": "#008a17"}
 NEUTRAL = "#6b6b6b"
@@ -28,8 +29,10 @@ plt.rcParams.update({"font.size": 9.5, "axes.spines.top": False, "axes.spines.ri
 
 
 def save(fig, name):
+    """Write the figure to results/q3/figures/<name>.pdf and .png."""
+    FIG.mkdir(parents=True, exist_ok=True)
     for ext in ("pdf", "png"):
-        fig.savefig(OUT / f"{name}.{ext}")
+        fig.savefig(FIG / f"{name}.{ext}")
     plt.close(fig)
 
 
