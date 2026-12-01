@@ -1,0 +1,7 @@
+,strong duality residual,complementarity residual,largest multiplier (M_D = 50.5),fictitious exceedance,simultaneous import/export,best-response cost gap
+cap,7.105e-14,1.003e-14,4.000e+00,0.000e+00,0.000e+00,6.395e-14
+BB,9.948e-14,1.137e-14,9.951e+00,0.000e+00,0.000e+00,9.237e-14
+BB_IR_min,2.300e-13,6.639e-15,1.077e+01,5.329e-15,0.000e+00,2.132e-13
+BB_IR_R,2.315e-06,1.395e-06,4.375e+00,1.599e-14,0.000e+00,1.910e-06
+BB_IR_I,1.918e-13,9.709e-15,1.295e+01,5.329e-15,0.000e+00,1.776e-13
+BB_IR_min_disc,6.182e-13,5.737e-15,6.493e+00,0.000e+00,0.000e+00,6.253e-13
