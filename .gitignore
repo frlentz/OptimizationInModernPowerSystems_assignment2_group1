@@ -1,0 +1,5 @@
+*.md
+src/q1/
+*.pdf
+*.npz
+src/__pycache__/
