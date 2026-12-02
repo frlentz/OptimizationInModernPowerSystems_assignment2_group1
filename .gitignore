@@ -29,3 +29,6 @@ Thumbs.db
 *.fls
 *.out
 *.toc
+NOTES_Q3.md
+results/q3/*.npz
+results/q3/figures/*.pdf

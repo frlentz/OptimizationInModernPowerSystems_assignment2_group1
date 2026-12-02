@@ -389,3 +389,86 @@ DP variants (`DPModel(com, variant)`): `cap`, `BB` (budget balance), `BB_IR_min`
 rationality against the best stand-alone option min(R, I), against R, against I), `BB_IR_min_disc` (per-member prices).
 Every IR variant has one slack per member, minimized first: IR holds exactly when the total slack is 0, and the members
 with a positive gap block it. No random numbers are drawn in Questions 1-2.
+
+### Question 3 - stochastic pricing SDP (`src/q3/`)
+
+| File | Content |
+|---|---|
+| `scenarios.py` | draws the scenario sets with `src/scenario_generation.py` and turns each scenario into 16 member `InputData` copies |
+| `model_SDP.py` | the stochastic pricing MILP (one posted price per hour for all scenarios, every member's KKT conditions in every scenario) |
+| `evaluation.py` | evaluates posted prices and rebates on a scenario set (each member's best response, model C as tie-breaker) |
+| `experiments.py` | one function per experiment of the report |
+| `plots.py` | the figures of the report |
+
+The code uses the Question 1 classes (`src/q1/consumer.py`, `src/q1/model_C.py`, `src/q1/model_R_I.py`).
+
+**Figures only.** Every table and result file of the report is committed under `results/q3/`, so the figures rebuild in
+a few seconds without solving anything:
+
+```bash
+python -m src.q3.plots                       # results/q3/figures/fig_q3_*.png (and .pdf)
+```
+
+**Everything.** Run from the repository root, in this order. Each command overwrites its own files in `results/q3/`
+(`git diff results/q3` then shows what changed). Times are those of the test machine (Intel Core i5-1135G7, 4 cores /
+8 threads, Python 3.14, Gurobi 13.0.3 with the academic licence); a full rerun takes about 2.5 h, mostly in the three
+studies that run into their time limit.
+
+| Command | What it does | Output (`results/q3/`) | Time | Report |
+|---|---|---|---|---|
+| `python -m src.q3.scenarios` | draws, checks and saves the in-sample and out-of-sample sets | `data/q3_scenarios/*.json` | 5 s | |
+| `python -m src.q3.model_SDP` | validation of the model: 8 checks (N = 1 against model C, three identical copies, each member's cost against its own LP, evaluator against the MILP, a larger big-M, ...) | console | 17 s | |
+| `python -m src.q3.experiments references` | stand-alone costs R and perfect-information costs of the 100 out-of-sample days (cache, computed by every command when missing) | `oos_references_base.npz` | 25 s | |
+| `python -m src.q3.experiments step1` | the deterministic prices `DP^det` on the 100 unseen days (optimistic; pessimistic on the first 20) | `step1.csv`, `step1_oos_optimistic.csv`, `step1_oos20_pessimistic.csv`, `step1_prices.json` | 33 s | Deterministic Baseline |
+| `python -m src.q3.experiments models` | `DP^det` and the six stochastic models side by side, N = 10 | `models.csv`, `models_oos_<model>.csv`, `models_prices.json` | 33 min | Stochastic Models In and Out of Sample |
+| `python -m src.q3.experiments jumps` | realized hourly import at the `SDP^E` prices on the 100 unseen days (reads `models_prices.json`) | `jumps.csv`, console | 21 s | same section, "Why the realized import jumps" |
+| `python -m src.q3.experiments nstudy` | `SDP^E` for N = 1, 2, 5, 10, 15, 20 (seed 1, nested) and N = 2, 5, 10, 15 (seed 2) | `nstudy.csv` | 6 min | Accuracy against Performance |
+| `python -m src.q3.experiments epsstudy` | `SDP^E`, `SDP^All`, eps = 0.1, 0.2, 0.3, 0.5 for the chance constraints and 0.1-1.0 for the CVaR constraints, chi = 0.25, 0.5, 0.75, 1.0 for the CVaR objective, N = 10 | `epsstudy.csv` | 42 min | Protection Level eps of IR and BB |
+| `python -m src.q3.experiments capstudy` | the cap as a requirement: in every scenario, or as a chance constraint with eps = 0.1, 0.2, 0.3; alpha = 2, 4, 10 | `capstudy.csv` | 48 min | The Cap as a Requirement |
+| `python -m src.q3.experiments penalty` | `DP^det` against `SDP^E` (N = 10) for alpha = 2, 5, 10, 20 DKK/kWh | `penalty.csv` | 5 min | Value of Modelling the Uncertainty |
+| `python -m src.q3.experiments uncertainty` | the same for theta ~ U(1 - w, 1 + w), w = 0.1, 0.2, 0.3 | `uncertainty.csv` | 4 min | Value of Modelling the Uncertainty |
+| `python -m src.q3.experiments slope` | variation: the disutility slope c_L uncertain instead of the profile, theta ~ U(0.6, 1.4), N = 5 | `slope.csv` | 11 min | Value of Modelling the Uncertainty, "Uncertain slope" |
+| `python -m src.q3.plots` | the figures below | `figures/` | 3 s | |
+
+Figures (`results/q3/figures/`, the `.png` files are committed):
+
+| Figure | Data | Report |
+|---|---|---|
+| `fig_q3_step1` | `step1_oos_optimistic.csv`, `models_oos_SDP^E.csv`, `data/weekly_profiles.json` | Deterministic Baseline |
+| `fig_q3_models_ecdf` | `models_oos_<model>.csv` | Stochastic Models In and Out of Sample |
+| `fig_q3_nstudy` | `nstudy.csv` | Accuracy against Performance |
+| `fig_q3_eps_frontier` | `epsstudy.csv` | Protection Level eps of IR and BB |
+| `fig_q3_value` | `penalty.csv`, `uncertainty.csv` | Value of Modelling the Uncertainty |
+| `fig_q3_cap` | `capstudy.csv` | not in the report (the study is a table there) |
+
+**Scenarios and seeds.** Only the reference profile is uncertain in the base study: rho_t^theta with one theta per member,
+theta ~ 0.8 + 0.4 Beta(1, 1) = U(0.8, 1.2) (`preference_uncertainty_params.json`: kappa = 2, mean 1), aligned merging, day
+`d1`; the daily minimum follows the profile. In-sample sets: seed 1 (nested: the first N scenarios of a draw of 20 are the
+N-scenario draw) and seed 2 (an independent second draw, for cross-validation). Out-of-sample set: 100 days, seed 999, the
+same for every model. N = 1 is the expected scenario (theta = 1): `DP^det` is the same model solved on that one scenario.
+The experiments redraw the sets from the seeds; `data/q3_scenarios/` (`in_sample_seed1_N20.json`,
+`in_sample_seed2_N20.json`, `out_of_sample_seed999_N100.json`) records them: `seed`, `n` and per scenario `id`,
+`probability`, `theta` (per quantity and member), `reference_load_kWh` (24 values per member), `min_daily_energy_kWh`,
+`linear_disutility` (DKK/kWh).
+
+**Models** (`MODELS` in `experiments.py`, options of `solve_sdp` in `model_SDP.py`): `SDP^E` (expected cost, BB and IR in
+expectation); `SDP^CC` (BB and IR as chance constraints, eps = 0.1); `SDP^CVaR` (as CVaR constraints, eps = 0.2); `SDP^All`
+(in every scenario); `SDP^CVaR-obj` ((1 - chi) E + chi CVaR_0.2 of the regret, chi = 0.5) and `SDP^CVaR-obj-cost` (the
+same on the cost). The strict styles are elastic (a violation costs 100 DKK per DKK) and start from the `SDP^E` solution.
+
+**Solver settings and what may differ on another machine.** MIP gap 1e-3 (1e-4 for N = 1); time limit 600 s, 900 s in
+`nstudy`, 300 s in `epsstudy` and `capstudy`; no thread limit (Gurobi used all 8 threads). These runs stop at the time
+limit (`status` 9 in the csv, the remaining gap in `gap`): `SDP^CVaR-obj`, `SDP^CVaR` and `SDP^All` in `models`; `SDP^All`,
+`SDP^CVaR` with eps = 0.1-0.3 and `SDP^CVaR-obj` with chi = 0.5-1.0 in `epsstudy`; every cap run at alpha = 2 and 4 in
+`capstudy`; `SDP^E` in `slope`. On a slower or faster machine their incumbents, and so their numbers, can differ slightly;
+every other run is solved to the gap and reproduces exactly (`step1` and `nstudy` were rerun and matched the committed
+files exactly).
+
+**Result files.** `<experiment>.csv`: one row per model run with the solve (`time`, `binaries`, `status`, `gap`,
+`objective`, `rebates`, `max_dual`, ...), the in-sample targets `in_*` and the out-of-sample results `out_*` (`cost_mean`,
+`regret_mean`, `exceed_freq`, `deficit_freq`, `ir_freq_member`, ...; DKK/day, kWh/day, shares of days).
+`models_oos_<model>.csv`, `step1_oos_*.csv`: one row per unseen day (cost and its parts, perfect-information cost `PI`,
+`regret`, exceedance `exc_1`-`exc_24`, budget `B`, BB loss, IR loss `ir_<member>`); `jumps.csv`: import `P_imp_1`-`P_imp_24`
+per unseen day. Hour columns are numbered 1-24 (= hours 0-23 of the data). `*_prices.json`: posted prices x (24, DKK/kWh)
+and rebates r (16, DKK/day) of every model. `oos_references_*.npz`: the cache of R and PI (git-ignored, recomputed when
+missing).
