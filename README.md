@@ -320,6 +320,20 @@ Every command runs from the repository root and writes its tables (`.csv`) and f
 |---|---|
 | `python -m src.q1.model_R_I` | Model R on the base case, checked against the reference values of `dso_contract_params.json` |
 | `python -m src.q1.model_C` | Model C on the base case; checks: limit case = R, C <= sum of I, no simultaneous import/export |
+| `python -m src.q1.base_case` | `results/q1/base/`: Table 1 (R vs I vs C), Table 2 (settlement of C and the manager's budget), hourly import figure |
+| `python -m src.q1.sensitivity` | `results/q1/sensitivity/`: R, I and C for 132 contracts, discount beta in [0, 1] x cap factor f in [0.9, 4]; DSO table; heat map (~1 min) |
+
+Files of Question 1 (`results/q1/`):
+
+| File | Content |
+|---|---|
+| `base/base_summary.csv` | Table 1: community cost and its parts, import, peak, exceedance and hours above the cap, for R, I and C |
+| `base/settlement_by_type.csv` | Table 2: gain of every household in C against R and against I (DKK/day), by load slope x assets |
+| `base/budget.csv` | the manager's budget in C: collected, paid to the DSO, surplus, congestion rent |
+| `base/fig_q1_hourly_import.png/.pdf` | import at the meter, hour by hour (t = 0..23), under R, I and C against the cap |
+| `sensitivity/sensitivity.csv` | one row per contract (beta, f): cost, gain vs R, exceedance, peak and DSO revenue change of R, I and C |
+| `sensitivity/dso_table.csv` | DSO view at the base contract: revenue change vs R and cost per kWh of congestion removed |
+| `sensitivity/fig_q1_gain_map.png/.pdf` | heat map of the community gain vs R over beta x f, for C and I (black line: break-even) |
 
 ### Question 2 - dynamic pricing DP (`src/q2/model_DP.py`, `src/q2/run_q2.py`)
 
