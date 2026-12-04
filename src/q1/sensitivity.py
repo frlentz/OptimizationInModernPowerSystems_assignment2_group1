@@ -169,3 +169,5 @@ if __name__ == "__main__":
     print(f"largest value of the cap in C at the base case: max_t zeta_t = {meter['gamma'].max():.2f} DKK/kWh")
     cols = ["alpha", "gain_I", "gain_C", "exc_I", "exc_C", "peak_I", "peak_C", "drev_I", "drev_C"]
     print(pen[cols].round(2).to_string(index=False))
+    alpha_I = np.interp(0.0, -pen.gain_I, pen.alpha)             # gain_I falls as alpha rises
+    print(f"I pays only below alpha = {alpha_I:.2f} DKK/kWh (interpolated between the rows above)")
