@@ -430,7 +430,7 @@ def fig_prices_per_member(xi, prices, path):
     xi.columns = xi.columns.astype(int)
     d = xi.sub(prices["lambda_C"], axis=1)
     lim = float(d.abs().max().max())
-    cmap = LinearSegmentedColormap.from_list("div", ["#257de0", "#efefef", "#d6423a"])   # red: pays more
+    cmap = LinearSegmentedColormap.from_list("div", ["#d6423a", "#efefef", "#257de0"])   # same as fig_members: blue > 0
     fig, ax = plt.subplots(figsize=(9, 4.8))
     im = ax.imshow(d.values, cmap=cmap, norm=TwoSlopeNorm(0, -lim, lim), aspect="auto")
     ax.set_xticks(range(24), range(24), fontsize=8)
