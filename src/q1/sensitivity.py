@@ -59,27 +59,48 @@ def gain_map(df):
     lim = np.abs(df[["gain_C", "gain_I"]].values).max()
     norm = TwoSlopeNorm(vcenter=0.0, vmin=-lim, vmax=lim)
     fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), sharey=True, constrained_layout=True)
-    for ax, model, title in zip(axes, ["C", "I"], ["C: community contract", "I: individual contracts"]):
+    for ax, model in zip(axes, ["C", "I"]):
         Z = df.pivot(index="f", columns="beta", values=f"gain_{model}").loc[fs, betas].values
         x, y = np.arange(len(betas)), np.arange(len(fs))
         im = ax.pcolormesh(x, y, Z, cmap=DIVERGING, norm=norm, shading="nearest")
-        cs = ax.contour(x, y, Z, levels=[0.0], colors="#0b0b0b", linewidths=1.4)
-        ax.clabel(cs, fmt={0.0: "break-even"}, fontsize=7)
+        ax.contour(x, y, Z, levels=[0.0], colors="#0b0b0b", linewidths=1.4)
         ax.plot(betas.index(0.75), fs.index(1.3), marker="o", ms=7, mfc="white", mec="#0b0b0b", mew=1.4)
-        ax.annotate("base case", (betas.index(0.75), fs.index(1.3)), xytext=(6, 6), textcoords="offset points",
-                    fontsize=7)
         ax.set_xticks(x, [f"{b:g}" for b in betas], rotation=90)
         ax.set_yticks(y, [f"{f:g}" for f in fs])
-        ax.set_title(title, loc="left", fontsize=9)
-        ax.set_xlabel(r"tariff discount $\beta^{DSO}$")
-    axes[0].set_ylabel(r"cap energy factor $f$ (smaller = tighter)")
+        ax.set_title(rf"$\mathcal{{{model}}}$", loc="left", fontsize=10)
+        ax.set_xlabel(r"discount $\beta^{DSO}$")
+    axes[0].set_ylabel(r"cap factor $f^{cap}$")
     cb = fig.colorbar(im, ax=axes, shrink=0.9)
-    cb.set_label("community gain vs R [DKK/day]\n(> 0: worth signing)")
-    fig.suptitle("Signing together pays from a discount of about 0.5 at the base cap; signing alone needs a much looser cap",
-                 fontsize=9, x=0.02, ha="left")
+    cb.set_label(r"gain against $\mathcal{R}$ [DKK/day]")
     fig.savefig(OUT / "fig_q1_gain_map.png", dpi=200)
     fig.savefig(OUT / "fig_q1_gain_map.pdf")
     plt.close(fig)
+
+
+def break_even(d, col):
+    # Smallest discount at which the gain in column `col` is >= 0, interpolated between grid points (nan: never).
+    d = d.sort_values("beta")
+    pays = (d[col] >= 0).values
+    if not pays.any():
+        return np.nan
+    k = pays.argmax()
+    if k == 0:
+        return d.beta.iloc[0]
+    b0, b1, g0, g1 = d.beta.iloc[k - 1], d.beta.iloc[k], d[col].iloc[k - 1], d[col].iloc[k]
+    return b0 - g0 * (b1 - b0) / (g1 - g0)
+
+
+def break_even_table(df):
+    # Table: per cap, the break-even discount of C and I, and the DSO's cost per kWh removed under C at that discount.
+    rows = []
+    for f, d in df.groupby("f"):
+        d = d.sort_values("beta")
+        b = break_even(d, "gain_C")
+        drev = np.interp(b, d.beta, d.drev_C)                    # nan if C never pays
+        exc = d.exc_R.iloc[0]
+        rows.append({"f": f, "cap_kW": d.cap_kW.iloc[0], "exc_R": exc, "beta_C": b, "beta_I": break_even(d, "gain_I"),
+                     "drev_C": drev, "cost_per_kWh_C": -drev / exc if exc > 0 else np.nan})
+    return pd.DataFrame(rows)
 
 
 if __name__ == "__main__":
@@ -111,3 +132,8 @@ if __name__ == "__main__":
     slope = np.polyfit(d.beta, d.drev_C, 1)[0] / 10
     print(f"  along beta at the base cap: each extra 0.1 of discount changes the DSO's revenue under C by "
           f"{slope:.1f} DKK/day")
+
+    be = break_even_table(df)
+    be.to_csv(OUT / "break_even.csv", index=False)
+    print(f"\nBreak-even discount per cap -> {OUT / 'break_even.csv'}")
+    print(be.round(2).to_string(index=False))
