@@ -341,7 +341,7 @@ Files of Question 1 (`results/q1/`):
 |---|---|
 | `python -m src.q2.model_DP cap BB` | console: cost, budget, IR and the validation checks of the named variants |
 | `python -m src.q2.run_q2 base` | `base/`: base case, three-step study (cap -> +BB -> +IR), per-member impact, indifferent member-hours, checks |
-| `python -m src.q2.run_q2 sweep` | `sweep_cap/`: the same requirements along the cap tightness f in {1.0, 1.15, 1.3, 1.5, 1.8} |
+| `python -m src.q2.run_q2 sweep` | `sweep_cap/`: the same requirements along the cap tightness f in {1.0, 1.15, 1.2, 1.3, 1.4, 1.5, 1.8, 2, 2.5, 3, 4, 4.5, 5, 6, 7} (cap binding up to f = 6.0, slack above) |
 | `python -m src.q2.run_q2 all` | both |
 
 Options of `run_q2`:
@@ -353,18 +353,18 @@ Options of `run_q2`:
 | `--variants ...`, `--f ...` | only these DP variants / cap factors |
 | `--out DIR` | write to `DIR` instead of `results/q2/` (used to rerun single points without overwriting) |
 
-The IR variants are MILPs that do not always close their gap, so the results depend on the time limit. The report's
-numbers were produced with:
+The IR variants are MILPs that do not always close their gap, so the results depend on the time limit. Every number
+and figure of the report is reproduced by these two commands (900 s per solve stage, all cores):
 
 ```
-python -m src.q2.run_q2 base  --fast --time-limit 900     # ~3 h
-python -m src.q2.run_q2 sweep --fast --time-limit 300     # ~1.5 h
+python -m src.q2.run_q2 base  --fast --time-limit 900     # base case and three-step study, ~3 h
+python -m src.q2.run_q2 sweep --fast --time-limit 900     # cap sweep, 15 values of f, ~7 h
 ```
 
-after which the sweep points with a large MIP gap (f = 1.0 and 1.15, and `BB_IR_min` at f = 1.8) were rerun with
-`--time-limit 900 --out <dir>` and their rows merged into `sweep_cap/sweep.csv`. At 900 s only `BB` at f = 1.0 changed
-(483.38 instead of 489.02 DKK); every other point matched the 300 s result. The MIP gap of every solve is reported in
-the `welfare_mip_gap` column.
+Gurobi is deterministic for a given machine and thread count; on another machine a time-limited solve may stop at a
+different incumbent, which is why the MIP gap of every solve is reported in the `welfare_mip_gap` column. (The sweep
+in `results/` was computed in parts with `--f ... --out <dir>` and merged; every part used the settings above, except
+the points f = 1.3, 1.5 that ran at 300 s and match the 900 s base case or have a closed gap.)
 
 Files of `run_q2 base` (`results/q2/base/`):
 
@@ -376,14 +376,16 @@ Files of `run_q2 base` (`results/q2/base/`):
 | `prices_per_member_BB_IR_min_disc.csv` | the per-member prices of `BB_IR_min_disc` |
 | `indifference.csv` | member-hours where the best response is not unique at the posted prices (load, PV, battery) |
 | `checks.csv` | per variant: strong-duality and complementarity residuals, largest multiplier vs M_D, fictitious exceedance, simultaneous import/export, best-response gap |
-| `fig_q2_prices_cap.png` | base case: posted prices of `cap` against the duals of C, and the import against the cap |
+| `fig_q2_prices_cap.png` | base case: posted prices of `cap` against the duals of C, and the import against the cap and against the no-contract import R (shaded: hours where the cap binds in C) |
 | `fig_q2_indifference.png` | base case: indifferent member-hours of `cap` |
 | `fig_q2_prices.png` | three-step study: posted prices and import of `cap`, `BB`, `BB_IR_min` |
 | `fig_q2_steps.png` | three-step study: welfare loss, budget surplus, members worse off than I / R, per variant |
-| `fig_q2_members.png` | three-step study: gain of each member vs I and vs R |
+| `fig_q2_members.png` | three-step study: heat map of each member's gain vs its IR benchmark min(R, I), per model |
+| `fig_q2_prices_per_member.png` | per-member prices of `BB_IR_min_disc` minus the duals of C, per member and hour |
 
 Files of `run_q2 sweep` (`results/q2/sweep_cap/`): `sweep.csv` (the `summary.csv` columns for every f) and
-`fig_q2_sweep_cap.png` (welfare loss vs C, IR gap and number of blocking members against f).
+`fig_q2_sweep_cap.png` (welfare loss vs C, IR gap and number of blocking members against f; marked: the break-even
+f* where C = sum_i min(R_i, I_i), the base case, and the slack-cap regime).
 
 DP variants (`DPModel(com, variant)`): `cap`, `BB` (budget balance), `BB_IR_min` / `BB_IR_R` / `BB_IR_I` (individual
 rationality against the best stand-alone option min(R, I), against R, against I), `BB_IR_min_disc` (per-member prices).
