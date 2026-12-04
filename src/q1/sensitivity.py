@@ -13,6 +13,7 @@ from src.q1.model_R_I import feeder, solve_members
 OUT = Path(__file__).resolve().parents[2] / "results" / "q1" / "sensitivity"
 BETAS = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.75, 0.8, 0.9, 1.0]       # 0.75 = base case
 FACTORS = [0.9, 1.0, 1.1, 1.2, 1.3, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0]
+ALPHAS = [0, 1, 2, 3, 4, 5, 10, 20]                                       # penalty sweep; 10 = base case
 DIVERGING = LinearSegmentedColormap.from_list("gain", ["#c0392b", "#e98b84", "#f0efec", "#86b6ef", "#1c5cab"])
 
 plt.rcParams.update({"font.size": 9, "axes.spines.top": False, "axes.spines.right": False})
@@ -103,6 +104,14 @@ def break_even_table(df):
     return pd.DataFrame(rows)
 
 
+def run_penalty(alphas=ALPHAS):
+    # R, I and C at the base discount and cap, for each penalty alpha [DKK/kWh]
+    base = load_community("base", day="d1")
+    mR, hR = solve_members(base)
+    rows = [run_point(with_contract(base, alpha=a), mR, hR) for a in alphas]
+    return pd.DataFrame(rows).assign(alpha=alphas)
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     df = run_grid()
@@ -132,8 +141,31 @@ if __name__ == "__main__":
     slope = np.polyfit(d.beta, d.drev_C, 1)[0] / 10
     print(f"  along beta at the base cap: each extra 0.1 of discount changes the DSO's revenue under C by "
           f"{slope:.1f} DKK/day")
+    for m in ["C", "I"]:
+        print(f"  along beta at the base cap: each extra 0.1 of discount adds "
+              f"{np.polyfit(d.beta, d['gain_' + m], 1)[0] / 10:.1f} DKK/day to the gain of {m}")
+
+    # Other numbers quoted in the text of Section 1.d
+    pool = (df.cost_I - df.cost_C).groupby(df.f).agg(["min", "max"])
+    print("\nValue of signing together, D_I - D_C [DKK/day], per cap factor (min and max over beta)")
+    print(pool.round(1).to_string())
+    print(f"\nlargest exceedance in any contract: C {df.exc_C.max():.2f} kWh, I {df.exc_I.max():.1f} kWh")
+    print(f"peak at f = 4: R {df.peak_R.max():.1f} kW, C up to {df[df.f == 4].peak_C.max():.1f} kW")
+    base_com = load_community("base", day="d1")
+    for f in [0.85, 0.9]:          # how tight can the cap be before C must go above it?
+        _, meter, _, _ = CommunityModel(with_contract(base_com, cap_factor=f)).solve()
+        print(f"f = {f}: the cap allows {meter['cap'].sum():.1f} kWh/day, C imports {meter['P_imp'].sum():.1f} kWh, "
+              f"{meter['E'].sum():.2f} kWh above the cap")
 
     be = break_even_table(df)
     be.to_csv(OUT / "break_even.csv", index=False)
     print(f"\nBreak-even discount per cap -> {OUT / 'break_even.csv'}")
     print(be.round(2).to_string(index=False))
+
+    pen = run_penalty()
+    pen.to_csv(OUT / "penalty.csv", index=False)
+    _, meter, _, _ = CommunityModel(base_com).solve()
+    print(f"\nPenalty sweep at the base discount and cap -> {OUT / 'penalty.csv'}")
+    print(f"largest value of the cap in C at the base case: max_t zeta_t = {meter['gamma'].max():.2f} DKK/kWh")
+    cols = ["alpha", "gain_I", "gain_C", "exc_I", "exc_C", "peak_I", "peak_C", "drev_I", "drev_C"]
+    print(pen[cols].round(2).to_string(index=False))

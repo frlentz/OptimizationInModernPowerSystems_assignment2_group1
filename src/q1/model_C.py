@@ -107,13 +107,20 @@ class CommunityModel:
         return total, meter, members, hourly
 
 
+def is_lp(m):
+    # True if Gurobi finds no integer variables and no quadratic terms in model m, i.e. m is an LP
+    m.update()
+    return m.IsMIP == 0 and m.IsQP == 0 and m.IsQCP == 0
+
+
 if __name__ == "__main__":
     from src.q1.model_R_I import solve_members
 
     com = load_community("base", day="d1")
     members_R, _ = solve_members(com)
     members_I, _ = solve_members(com, contract=com.contract)
-    total_C, meter, _, _ = CommunityModel(com).solve()
+    model_C = CommunityModel(com)
+    total_C, meter, _, _ = model_C.solve()
     total_limit, _, _, _ = CommunityModel(com, limit_case=True).solve()
 
     cost_R, cost_I = members_R["total"].sum(), members_I["total"].sum()
@@ -122,3 +129,6 @@ if __name__ == "__main__":
     print(f"  C <= I:          {total_C['total']:.2f} <= {cost_I:.2f} DKK")
     both = pd.concat([meter["P_imp"], meter["P_exp"]], axis=1).min(axis=1).max()
     print(f"  never imports and exports in the same hour: largest overlap {both:.2f} kWh")
+    lp_R = all(is_lp(FlexibleConsumer(d).m) for d in com.members)
+    lp_I = all(is_lp(FlexibleConsumer(d, com.contract).m) for d in com.members)
+    print(f"  LP (Gurobi: no integer variables, no quadratic terms): R {lp_R}, I {lp_I}, C {is_lp(model_C.m)}")

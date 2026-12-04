@@ -49,6 +49,33 @@ def by_type(st, column):
     return st.assign(slope=slope, assets=assets).pivot(index="slope", columns="assets", values=column)[ASSETS]
 
 
+def text_numbers(com, mR, mI, mC, hC, meter, imports, st):
+    # The numbers quoted in the text (Sections 1.c and 1.e) that are not in Tables 1 and 2.
+    cL = pd.Series({d.consumer_id: d.linear_disutility for d in com.members})
+    slope = mR["archetype"].str.split("+").str[0]                          # L1 (most flexible) ... L4
+    moved = lambda m: (m["D_L"] / cL).groupby(slope).sum()                  # kWh moved up or down, per slope
+    q = hC["p_im"] - hC["p_ex"]
+    cap_value = pd.Series({i: (meter["gamma"] * q.loc[i]).sum() for i in mC.index})    # sum_t zeta_t q_it
+    has_PV = mR["archetype"].str.contains("PV")
+    exc_I = imports["I"] - imports["cap"]
+    n = {
+        "R: load moved per slope class [kWh]": moved(mR).round(1).to_dict(),
+        "I: load moved per slope class [kWh]": moved(mI).round(1).to_dict(),
+        "C: load moved per slope class [kWh]": moved(mC).round(1).to_dict(),
+        "R, I, C: load moved in total [kWh]": [round(moved(m).sum(), 1) for m in (mR, mI, mC)],
+        "I: hours above the cap": exc_I.index[exc_I > 1e-3].tolist(),
+        "I: households that pay a penalty": mI.index[mI["P"] > 1e-6].tolist(),
+        "C: hours where the cap binds": int((meter["gamma"] > 1e-6).sum()),
+        "C: energy passed between households [kWh]": round(hC["p_ex"].sum() - meter["P_exp"].sum(), 1),
+        "C: cap value paid, households without PV [DKK/day]": cap_value[~has_PV].round(1).to_dict(),
+        "C: cap value paid, households with PV [DKK/day]": cap_value[has_PV].round(1).to_dict(),
+        "C: total gain of the households vs R [DKK/day]": round(st["gain_vs_R"].sum(), 2),
+        "C: needed to make every household better off than in R and I [DKK/day]":
+            round((-st[["gain_vs_R", "gain_vs_I"]]).max(axis=1).clip(lower=0).sum(), 1),
+    }
+    return pd.Series(n, name="value")
+
+
 def hourly_figure(imports):
     # Figure: the import the DSO meters under R, I and C, hour by hour, against the cap.
     fig, ax = plt.subplots(figsize=(6.5, 3.2), constrained_layout=True)
@@ -90,6 +117,12 @@ if __name__ == "__main__":
     print("vs I (own contract)\n" + gI.round(2).to_string())
     print(f"better off than R: {(st.gain_vs_R > 1e-6).sum()} of 16; better off than I: {(st.gain_vs_I > 1e-6).sum()} of 16")
     print("\nManager's budget [DKK/day]\n" + bd.round(2).to_string())
+
+    tn = text_numbers(com, mR, mI, mC, hC, meter, imports, st)
+    tn.to_csv(OUT / "text_numbers.csv")
+    print("\nOther numbers quoted in the text")
+    for name, value in tn.items():
+        print(f"  {name}: {value}")
 
     hourly_figure(imports)
     print(f"\nwrote fig_q1_hourly_import, base_summary, settlement_by_type, budget to {OUT}")
