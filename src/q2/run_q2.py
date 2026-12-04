@@ -38,8 +38,8 @@ from src.q1.settlement import budget, settlement
 
 OUT = Path(__file__).resolve().parents[2] / "results" / "q2"
 BASE_VARIANTS = ["cap", "BB", "BB_IR_min", "BB_IR_R", "BB_IR_I", "BB_IR_min_disc"]
-SWEEP_VARIANTS = ["cap", "BB", "BB_IR_min"]
-SWEEP_F = [1.0, 1.15, 1.3, 1.5, 1.8]          # cap energy factor f (base case 1.3)
+SWEEP_VARIANTS = ["cap", "BB", "BB_IR_min", "BB_IR_min_disc"]
+SWEEP_F = [1.0, 1.15, 1.2, 1.3, 1.4, 1.5, 1.8, 2.0, 2.5, 3.0, 4.0, 4.5, 5.0, 6.0, 7.0]          # cap energy factor f (base case 1.3)
 EPS = 1e-4                                    # DKK: below this a gain or a slack counts as zero
 
 # one colour and one label per model, the same in every figure (categorical order of the dataviz palette)
@@ -94,8 +94,12 @@ def reference_rows(com, b):
                             shifted_kWh=shifted(h, com)))
         members.append(member_table(name, m["total"], b, payment=float("nan")))
     s, meter = b["settle_C"], b["meter_C"]
+    # IR bound: with BB, sum_i D_i = community cost >= cost of C, so no pricing scheme (uniform or per member)
+    # can bring the IR gap below max(0, cost of C - sum_i min(R_i, I_i))
+    best_alone = pd.concat([b["R"]["total"], b["I"]["total"]], axis=1).min(axis=1).sum()
     rows.append(metrics("C", b["t_C"]["total"], s["cost"], meter["P_imp"], cap,
-                        b["budget_C"]["surplus"], b, shifted_kWh=shifted(b["h_C"], com)))
+                        b["budget_C"]["surplus"], b, shifted_kWh=shifted(b["h_C"], com),
+                        sum_min_RI_DKK=best_alone, IR_bound_DKK=max(0.0, b["t_C"]["total"] - best_alone)))
     members.append(member_table("C", s["cost"], b, payment=s["payment"]))
     return rows, members
 
@@ -197,6 +201,9 @@ def base(args):
         fig_indifference(pd.concat(indiff, ignore_index=True), list(com.member_ids), out / "fig_q2_indifference.png")
     fig_members(members, out / "fig_q2_members.png")
     fig_steps(summary, out / "fig_q2_steps.png")
+    disc = out / "prices_per_member_BB_IR_min_disc.csv"
+    if disc.exists() and "lambda_C" in prices:
+        fig_prices_per_member(pd.read_csv(disc, index_col="member"), prices, out / "fig_q2_prices_per_member.png")
     print(f"\nwritten to {out}")
     with pd.option_context("display.width", 200, "display.max_columns", 30):
         print(summary.drop(columns=["blocking_members"], errors="ignore").round(2).to_string(index=False))
@@ -221,7 +228,7 @@ def sweep(args):
             rows.append({"f": f, **row})
         pd.DataFrame(rows).to_csv(out / "sweep.csv", index=False, float_format="%.4f")   # saved as it goes
     df = pd.DataFrame(rows)
-    fig_sweep(df, out / "fig_q2_sweep_cap.png")
+    fig_sweep(df, out / "fig_q2_sweep_cap.png", f_slack=cap_slack_factor(base_com))
     print(f"\nwritten to {out}")
 
 
@@ -230,6 +237,16 @@ def style(ax):
     ax.grid(axis="y", color="#e5e5e5", linewidth=0.8)
     ax.spines[["top", "right"]].set_visible(False)
     ax.tick_params(colors="#444444")
+    ax.set_axisbelow(True)                       # grid behind the bars
+
+
+def shade_binding(axes, imports, model="C", tol=1e-4):
+    """Light band over the hours where the import of `model` sits at the cap (hour t spans t-0.5..t+0.5)."""
+    hours = imports.index[imports[model] >= imports["cap_limit"] - tol]
+    for ax in axes:
+        for h in hours:
+            ax.axvspan(h - 0.5, h + 0.5, color="#f1f1f1", lw=0, zorder=0)
+    return len(hours)
 
 
 def fig_prices(prices, imports, path, steps=("cap", "BB", "BB_IR_min")):
@@ -242,14 +259,16 @@ def fig_prices(prices, imports, path, steps=("cap", "BB", "BB_IR_min")):
         a.step(t, prices[f"x_{v}"], where="mid", color=COLOR[v], lw=1.6 if v == "cap" else 2,
                ls=(0, (3, 2)) if v == "cap" else "-", zorder=3 if v == "cap" else 2, label=LABEL[v])
     a.set_ylabel("price [DKK/kWh]")
-    a.legend(fontsize=8, ncol=2, frameon=False)
+    a.legend(fontsize=8, ncol=5, frameon=False, loc="lower left", bbox_to_anchor=(0, 1.0), borderaxespad=0.2)
     b.step(t, imports["cap_limit"], where="mid", color=GREY, ls="--", lw=1.2, label="cap")
     for v in [v for v in steps if v in imports]:
         b.step(t, imports[v], where="mid", color=COLOR[v], lw=2, label=LABEL[v])
     b.set_ylabel("import at the meter [kW]")
     b.set_xlabel("hour")
     b.set_xticks(range(0, 24, 2))
-    b.legend(fontsize=8, ncol=4, frameon=False)
+    shade_binding((a, b), imports)
+    b.fill_between([], [], color="#f1f1f1", label=r"cap binds in $\mathcal{C}$")
+    b.legend(fontsize=8, ncol=5, frameon=False, loc="lower left", bbox_to_anchor=(0, 1.0), borderaxespad=0.2)
     for ax in (a, b):
         style(ax)
     fig.tight_layout()
@@ -262,7 +281,7 @@ MARGINAL = {12: "L4", 10: "L3", 11: "L3", 13: "L3", 14: "L3", 15: "L2", 9: "L1",
 
 def fig_prices_cap(prices, imports, path, indiff=None):
     """Step 3: DP^cap against C only. Top: the posted price on the duals of C, with the meter prices as
-    references and the marginal slope class written over the congested hours. Bottom: same import as C."""
+    references. Bottom: same import as C, against the cap and the no-contract import R."""
     t = prices.index
     fig, (a, b) = plt.subplots(2, 1, figsize=(9, 6), sharex=True, gridspec_kw={"height_ratios": [3, 2]})
     a.step(t, prices["pi_imp"], where="mid", color=GREY, ls="--", lw=1.2, label="discounted import price")
@@ -271,44 +290,19 @@ def fig_prices_cap(prices, imports, path, indiff=None):
            label=r"$\lambda^{\mathcal{C}}$ (duals of $\mathcal{C}$)")
     a.step(t, prices["x_cap"], where="mid", color=COLOR["cap"], lw=1.8,
            label=r"$x_t$ posted by $\mathcal{DP}^{cap}$")
-    # label every hour with everything that is marginal (indifferent) there: load classes, batteries (B), PV
-    if indiff is not None:
-        d = indiff[indiff["model"] == "cap"]
-        tag = d.apply(lambda r: r["archetype"].split("+")[0] if r["asset"] == "load"
-                      else ("B" if "battery" in r["asset"] else "PV"), axis=1)
-        lab = {}
-        for h, tags in tag.groupby(d["t"]):
-            tags = set(tags)
-            loads = sorted(x for x in tags if x.startswith("L"))
-            parts = (["L1-L4"] if len(loads) == 4 else loads) + [x for x in ("B", "PV") if x in tags]
-            lab[h] = "+".join(parts)
-        top = prices[["x_cap", "lambda_C", "pi_imp"]].max(axis=1)
-        runs, h = [], 1                                   # merge consecutive hours with the same label
-        while h <= 24:
-            if h not in lab:
-                h += 1
-                continue
-            e = h
-            while e + 1 in lab and lab[e + 1] == lab[h] and abs(prices.loc[e + 1, "x_cap"] - prices.loc[h, "x_cap"]) < 1e-6:
-                e += 1
-            runs.append((h, e, lab[h]))
-            h = e + 1
-        for h0, h1, text in runs:
-            a.text((h0 + h1) / 2, top.loc[h0:h1].max() + 0.08, text, ha="center", va="bottom", fontsize=7,
-                   color="#444444")
     a.set_ylabel("price [DKK/kWh]")
     a.set_ylim(top=prices["x_cap"].max() + 0.4)
-    a.set_title(r"Posted price of $\mathcal{DP}^{cap}$ against the duals of $\mathcal{C}$",
-                loc="left", fontsize=10)
-    a.legend(fontsize=8, frameon=False, loc="upper left")
+    a.legend(fontsize=8, frameon=False, ncol=4, loc="lower left", bbox_to_anchor=(0, 1.0), borderaxespad=0.2)
     b.step(t, imports["cap_limit"], where="mid", color=GREY, ls="--", lw=1.2, label="cap")
+    b.step(t, imports["R"], where="mid", color=GREY, ls=":", lw=1.4, label=r"no contract ($\mathcal{R}$)")
     b.step(t, imports["C"], where="mid", color=COLOR["C"], lw=3, alpha=0.35, label=r"$\mathcal{C}$")
     b.step(t, imports["cap"], where="mid", color=COLOR["cap"], lw=1.8, label=r"$\mathcal{DP}^{cap}$")
     b.set_ylabel("import at the meter [kW]")
     b.set_xlabel("hour")
     b.set_xticks(range(0, 24, 2))
-    b.set_ylim(-0.5, imports["cap_limit"].max() + 1.5)
-    b.legend(fontsize=8, frameon=False, ncol=3, loc="lower left")
+    shade_binding((a, b), imports)
+    b.fill_between([], [], color="#f1f1f1", label=r"cap binds in $\mathcal{C}$")
+    b.legend(fontsize=8, frameon=False, ncol=5, loc="lower left", bbox_to_anchor=(0, 1.0), borderaxespad=0.2)
     for ax in (a, b):
         style(ax)
     fig.tight_layout()
@@ -336,8 +330,6 @@ def fig_indifference(indiff, members_order, path, model="cap"):
     for y in (3.5, 7.5, 11.5):                                           # separate the slope classes
         ax.axhline(y, color="#444444", lw=1)
     ax.set_xlabel("hour")
-    ax.set_title("Indifferent member-hours at the prices of " + r"$\mathcal{DP}^{cap}$"
-                 f" (filled: {len(cells)} of {grid.size})", loc="left", fontsize=10)
     for s_ in ax.spines.values():
         s_.set_visible(False)
     fig.tight_layout()
@@ -346,21 +338,36 @@ def fig_indifference(indiff, members_order, path, model="cap"):
 
 
 def fig_members(members, path):
-    """Gain of every member against I and against R under C's dual settlement and the three DP steps."""
-    models = [m for m in ("C", "cap", "BB", "BB_IR_min") if m in set(members["model"])]
+    """Who gains: every member's gain against its IR benchmark min(R_i, I_i) [DKK/day] under C's dual
+    settlement and the DP steps (member x model heat map; > 0 better off, < 0 blocks IR)."""
+    from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
+    models = [m for m in ("C", "cap", "BB", "BB_IR_min", "BB_IR_min_disc") if m in set(members["model"])]
     order = list(dict.fromkeys(members["member"]))              # Table 9 order: slope, then assets
-    fig, axes = plt.subplots(2, 1, figsize=(11, 6.5), sharex=True)
-    w = 0.8 / len(models)
-    for ax, col, ref in zip(axes, ("gain_vs_I_DKK", "gain_vs_R_DKK"), ("I", "R")):
-        for k, mdl in enumerate(models):
-            g = members[members["model"] == mdl].set_index("member").loc[order, col]
-            ax.bar([j + (k - (len(models) - 1) / 2) * w for j in range(len(order))], g, width=w * 0.92,
-                   color=COLOR[mdl], label=LABEL[mdl])
-        ax.axhline(0, color=GREY, lw=0.8)
-        ax.set_ylabel(f"gain vs {LABEL[ref]} [DKK/day]")
-        style(ax)
-    axes[0].legend(fontsize=8, ncol=len(models), frameon=False)
-    axes[1].set_xticks(range(len(order)), order, rotation=45, ha="right", fontsize=8)
+    g = pd.DataFrame({m: members[members["model"] == m].set_index("member")
+                      .loc[order, ["gain_vs_I_DKK", "gain_vs_R_DKK"]].min(axis=1) for m in models})
+    lim = float(g.abs().max().max())
+    cmap = LinearSegmentedColormap.from_list("div", ["#d6423a", "#efefef", "#257de0"])
+    fig, ax = plt.subplots(figsize=(6.4, 6.8))
+    im = ax.imshow(g.values, cmap=cmap, norm=TwoSlopeNorm(0, -lim, lim), aspect="auto")
+    for y in range(len(order)):                                 # the gain in every cell; < 0 blocks IR
+        for x in range(len(models)):
+            v = g.values[y, x]
+            ax.text(x, y, f"{v:+.1f}" if abs(v) >= 0.05 else "0", ha="center", va="center", fontsize=7,
+                    color="white" if abs(v) > 0.6 * lim else "#191919")
+    ax.set_xticks(range(len(models)), [LABEL[m] for m in models], fontsize=8, rotation=20, ha="right")
+    ax.set_yticks(range(len(order)), order, fontsize=8)
+    ax.set_xticks([x - 0.5 for x in range(1, len(models))], minor=True)
+    ax.set_yticks([y - 0.5 for y in range(1, len(order))], minor=True)
+    ax.grid(which="minor", color="white", linewidth=1.5)
+    ax.tick_params(which="minor", length=0)
+    for y in (3.5, 7.5, 11.5):                                           # separate the slope classes
+        ax.axhline(y, color="#444444", lw=1)
+    for s_ in ax.spines.values():
+        s_.set_visible(False)
+    cb = fig.colorbar(im, ax=ax, fraction=0.05, pad=0.03)
+    cb.set_label(r"gain vs $\min(\mathcal{R}_i, \mathcal{I}_i)$ [DKK/day]", fontsize=8)
+    cb.ax.tick_params(labelsize=7)
+    cb.outline.set_visible(False)
     fig.tight_layout()
     fig.savefig(path, dpi=200)
     plt.close(fig)
@@ -368,7 +375,8 @@ def fig_members(members, path):
 
 def fig_steps(summary, path):
     """The three-step decomposition: what each requirement costs and what it buys."""
-    steps = [m for m in ("C", "cap", "BB", "BB_IR_min", "BB_IR_R", "BB_IR_I") if m in set(summary["model"])]
+    steps = [m for m in ("C", "cap", "BB", "BB_IR_min", "BB_IR_R", "BB_IR_I", "BB_IR_min_disc")
+             if m in set(summary["model"])]
     s = summary.set_index("model").loc[steps]
     labels = [LABEL[m] for m in steps]
     colors = [COLOR[m] for m in steps]
@@ -378,7 +386,12 @@ def fig_steps(summary, path):
               ("n_worse_than_R", r"members worse off than $\mathcal{R}$")]
     fig, axes = plt.subplots(1, 4, figsize=(13, 3.6))
     for ax, (col, title) in zip(axes, panels):
-        ax.bar(range(len(steps)), s[col].fillna(0), color=colors, width=0.6)
+        v = s[col].fillna(0)
+        ax.bar(range(len(steps)), v, color=colors, width=0.6)
+        for k, val in enumerate(v):                               # zero or invisible bars: write the value
+            if abs(val) < 0.02 * max(v.abs().max(), 1e-9):
+                ax.text(k, 0, "0" if abs(val) < 0.005 else f"{val:.2f}", ha="center", va="bottom", fontsize=8,
+                        color="#444444")
         ax.set_xticks(range(len(steps)), labels, rotation=30, ha="right", fontsize=8)
         ax.set_title(title, fontsize=9, loc="left")
         ax.axhline(0, color=GREY, lw=0.8)
@@ -388,10 +401,73 @@ def fig_steps(summary, path):
     plt.close(fig)
 
 
-def fig_sweep(df, path):
+def cap_slack_factor(base_com):
+    """Cap factor above which the cap no longer binds: the peak import of C without a binding cap,
+    divided by the cap per unit of f (the cap scales linearly with f)."""
+    loose = with_contract(base_com, cap_factor=100.0)
+    peak = float(pd.Series(CommunityModel(loose).solve()[1]["P_imp"]).max())
+    per_f = float(pd.Series(with_contract(base_com, cap_factor=1.0).contract.capacity_limit_kW).max())
+    return peak / per_f
+
+
+def break_even(df):
+    """Cap factor at which the contract starts to pay: cost of C = sum_i min(R_i, I_i), linear in between."""
+    if "sum_min_RI_DKK" not in df:
+        return None
+    c = df[df["model"] == "C"].sort_values("f")
+    m = (c["sum_min_RI_DKK"] - c["cost_DKK"]).to_numpy()
+    f = c["f"].to_numpy()
+    for k in range(len(f) - 1):
+        if m[k] < 0 <= m[k + 1]:
+            return f[k] + (f[k + 1] - f[k]) * (-m[k]) / (m[k + 1] - m[k])
+    return None
+
+
+def fig_prices_per_member(xi, prices, path):
+    """Per-member prices x_{i,t} of BB_IR_min_disc against the uniform price that reproduces C (the duals of C):
+    member x hour heat map of x_{i,t} - lambda^C_t [DKK/kWh]; > 0 the member pays more than under C's duals."""
+    from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
+    xi.columns = xi.columns.astype(int)
+    d = xi.sub(prices["lambda_C"], axis=1)
+    lim = float(d.abs().max().max())
+    cmap = LinearSegmentedColormap.from_list("div", ["#d6423a", "#efefef", "#257de0"])   # same as fig_members: blue > 0
+    fig, ax = plt.subplots(figsize=(9, 4.8))
+    im = ax.imshow(d.values, cmap=cmap, norm=TwoSlopeNorm(0, -lim, lim), aspect="auto")
+    ax.set_xticks(range(24), range(24), fontsize=8)
+    ax.set_yticks(range(len(d)), d.index, fontsize=8)
+    ax.set_xticks([x - 0.5 for x in range(1, 24)], minor=True)
+    ax.set_yticks([y - 0.5 for y in range(1, len(d))], minor=True)
+    ax.grid(which="minor", color="white", linewidth=1.2)
+    ax.tick_params(which="minor", length=0)
+    for y in (3.5, 7.5, 11.5):                                           # separate the slope classes
+        ax.axhline(y, color="#444444", lw=1)
+    for s_ in ax.spines.values():
+        s_.set_visible(False)
+    ax.set_xlabel("hour")
+    cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02)
+    cb.set_label(r"$x_{i,t}-\lambda^{\mathcal{C}}_t$ [DKK/kWh]", fontsize=8)
+    cb.ax.tick_params(labelsize=7)
+    cb.outline.set_visible(False)
+    fig.tight_layout()
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+
+
+def uniform_ir_threshold(df, tol=1e-3):
+    """Smallest f from which the uniform-price IR variant meets IR (zero IR gap) at every larger f too."""
+    u = df[(df["model"] == "BB_IR_min") & (df["status"] == "solved")].sort_values("f")
+    f_ir = None
+    for f, gap in zip(u["f"][::-1], u["IR_slack_total_DKK"][::-1]):
+        if gap > tol:
+            break
+        f_ir = f
+    return f_ir
+
+
+def fig_sweep(df, path, f_slack=None):
     """Along the cap tightness: what each requirement costs, and how far IR is from feasible."""
     fig, axes = plt.subplots(1, 3, figsize=(13, 3.8), sharex=True)
-    for v in [m for m in ("cap", "BB", "BB_IR_min") if m in set(df["model"])]:
+    for v in [m for m in ("cap", "BB", "BB_IR_min", "BB_IR_min_disc") if m in set(df["model"])]:
         d = df[(df["model"] == v) & (df["status"] == "solved")].sort_values("f")
         kw = dict(color=COLOR[v], marker="o", ms=5, lw=2, label=LABEL[v])
         axes[0].plot(d["f"], d["loss_vs_C_DKK"], **kw)
@@ -400,13 +476,44 @@ def fig_sweep(df, path):
             axes[2].plot(d["f"], d["blocking_members"].fillna("").str.split().str.len(), **kw)
         if v == "cap":
             axes[0].plot([], [], " ", label="")                        # keep legend order stable
+    if "IR_bound_DKK" in df:
+        c = df[df["model"] == "C"].sort_values("f")
+        axes[1].plot(c["f"], c["IR_bound_DKK"], color=GREY, ls="--", lw=1.2,
+                     label="lower bound, any prices")
+        axes[1].legend(fontsize=8, frameon=False)
     axes[0].set_title(r"welfare loss vs $\mathcal{C}$ [DKK/day]", fontsize=9, loc="left")
     axes[1].set_title("IR gap [DKK/day]", fontsize=9, loc="left")
     axes[2].set_title("number of blocking members", fontsize=9, loc="left")
+    f_star = break_even(df)
+    f_ir = uniform_ir_threshold(df)
+    fs = sorted(set(df["f"]))
+    ticks = [f for f in (1.0, 1.3, 1.5, 2, 3, 5, 7, 10) if fs[0] <= f <= fs[-1]]
     for ax in axes:
         ax.axvline(1.3, color=GREY, ls="--", lw=0.8)
-        ax.set_xlabel("cap energy factor f")
+        if f_star is not None:
+            ax.axvline(f_star, color=GREY, ls=":", lw=1.2)
+        if f_slack is not None and f_slack <= fs[-1]:
+            ax.axvspan(f_slack, fs[-1] * 1.05, color="#f1f1f1", lw=0, zorder=0)
+        if f_ir is not None:
+            ax.axvline(f_ir, color=COLOR["BB_IR_min"], ls="-.", lw=1.0)
+        if fs[-1] / fs[0] > 2.5:                             # wide sweep: log axis keeps 1.0-1.3 readable
+            ax.set_xscale("log")
+            ax.set_xticks(ticks, [f"{f:g}" for f in ticks])
+            ax.minorticks_off()
+        ax.set_xlim(fs[0] * 0.97, fs[-1] * 1.05)
+        ax.set_xlabel(r"cap energy factor $f^{cap}$")
         style(ax)
+    for ax in axes:                                          # after autoscaling: write the labels at the top
+        y = ax.get_ylim()[1]
+        ax.text(1.3, y, " base", fontsize=7, color=GREY, va="top")
+        if f_star is not None:                               # one line lower, so it clears the base label
+            ax.text(f_star, y - 0.07 * (y - ax.get_ylim()[0]), f" $f^{{*}}$={f_star:.2f}", fontsize=7,
+                    color=GREY, va="top")
+        if f_ir is not None:
+            ax.text(f_ir, y - 0.07 * (y - ax.get_ylim()[0]), f"uniform IR met ", fontsize=7,
+                    color=COLOR["BB_IR_min"], va="top", ha="right")
+        if f_slack is not None and f_slack <= fs[-1]:
+            ax.text(f_slack, y, f" cap slack\n $f^{{cap}}\\geq${f_slack:.1f}", fontsize=7, color=GREY, va="top")
     axes[0].legend(fontsize=8, frameon=False)
     fig.tight_layout()
     fig.savefig(path, dpi=200)
