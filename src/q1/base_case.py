@@ -38,7 +38,7 @@ def summary_table(mR, mI, total_C, mC, imports):
         t.loc["import [kWh/day]", m] = imports[m].sum()
         t.loc["peak import [kW]", m] = imports[m].max()
         t.loc["exceedance above the cap [kWh]", m] = exc(imports[m]).sum()
-        t.loc["hours above the cap", m] = (exc(imports[m]) > 1e-6).sum()
+        t.loc["hours above the cap", m] = (exc(imports[m]) > 1e-3).sum()
     return t
 
 
