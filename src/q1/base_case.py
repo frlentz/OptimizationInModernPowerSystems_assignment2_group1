@@ -53,10 +53,9 @@ def hourly_figure(imports):
     # Figure: the import the DSO meters under R, I and C, hour by hour, against the cap.
     fig, ax = plt.subplots(figsize=(6.5, 3.2), constrained_layout=True)
     t = imports.index
-    for m, label in [("R", "R: no contract"), ("I", "I: individual contracts"), ("C", "C: community contract")]:
-        ax.plot(t, imports[m], color=COL[m], lw=2, label=label)
-    ax.plot(t, imports["cap"], color="#0b0b0b", lw=1.2, ls=(0, (4, 3)), zorder=5)   # on top: C runs along it
-    ax.text(18.2, imports["cap"].iloc[0] + 0.5, f"cap {imports['cap'].iloc[0]:.2f} kW", fontsize=8, color="#0b0b0b")
+    for m in ["R", "I", "C"]:
+        ax.plot(t, imports[m], color=COL[m], lw=2, label=rf"$\mathcal{{{m}}}$")
+    ax.plot(t, imports["cap"], color="#0b0b0b", lw=1.2, ls=(0, (4, 3)), zorder=5, label="cap")   # on top: C runs along it
     ax.set_xlabel("hour of the day")
     ax.set_ylabel("import at the feeder [kW]")
     ax.set_xticks(range(0, 24, 2))
@@ -65,8 +64,6 @@ def hourly_figure(imports):
     ax.spines[["top", "right"]].set_visible(False)
     ax.grid(color="#e5e4e0", lw=0.6)
     ax.legend(frameon=False, fontsize=8, loc="upper left")
-    ax.set_title("The contract flattens the midday peak: C holds the import exactly at the cap",
-                 loc="left", fontsize=9)
     fig.savefig(OUT / "fig_q1_hourly_import.png", dpi=200)
     fig.savefig(OUT / "fig_q1_hourly_import.pdf")
     plt.close(fig)
